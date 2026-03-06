@@ -3,28 +3,44 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>互动呼吸放松小工具</title>
-    <!-- 引入 Tailwind CSS 进行快速页面排版和美化 -->
+    <title>Breathing计时器</title>
+    <!-- 引入 Tailwind CSS 进行页面美化 -->
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        /* 自定义一些平滑过渡的动画效果 */
+        /* 平滑动画过渡 */
         #breathe-circle {
             transition-property: transform;
             transition-timing-function: ease-in-out;
         }
+        /* 提词器滚动效果 */
+        .fade-in-up {
+            animation: fadeInUp 0.5s ease-out forwards;
+        }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        /* 隐藏滚动条让UI更干净 */
+        ::-webkit-scrollbar { display: none; }
     </style>
 </head>
 <body class="bg-slate-50 text-slate-800 flex flex-col items-center justify-center min-h-screen p-4 font-sans selection:bg-teal-200">
 
+    <!-- 背景音乐 (更有节奏的潮汐声) -->
+    <audio id="bgm-audio" loop preload="auto">
+        <source src="https://actions.google.com/sounds/v1/water/ocean_waves_rhythmic_crashing.ogg" type="audio/ogg">
+    </audio>
+
     <!-- 主容器 -->
-    <div class="max-w-md w-full bg-white rounded-3xl shadow-xl p-8 flex flex-col items-center text-center">
+    <div class="max-w-md w-full bg-white rounded-3xl shadow-xl p-6 sm:p-8 flex flex-col items-center text-center">
         
-        <h1 class="text-2xl font-bold text-slate-700 mb-2">横膈膜呼吸训练法</h1>
-        <p class="text-slate-500 mb-3 text-sm">鼻子无声吸气 5 秒，缓慢吐气 5 秒，屏息 3 秒</p>
-        <div id="rep-counter" class="text-sm text-teal-700 font-medium mb-6 bg-teal-50 px-4 py-1.5 rounded-full border border-teal-100 shadow-sm">当前进度: 0 / 5 次</div>
+        <h1 class="text-2xl font-bold text-slate-700 mb-1">Breathing计时器</h1>
+        <p id="progress-text" class="text-teal-600 font-medium mb-6 bg-teal-50 px-3 py-1 rounded-full text-sm transition-colors">
+            准备开始
+        </p>
 
         <!-- 动画展示区 -->
-        <div class="relative w-64 h-64 flex items-center justify-center mb-8">
+        <div class="relative w-64 h-64 flex items-center justify-center mb-6">
             <!-- 背景辅助圆 -->
             <div class="absolute w-full h-full border-4 border-slate-100 rounded-full"></div>
             
@@ -32,20 +48,36 @@
             <div id="breathe-circle" class="absolute w-24 h-24 bg-gradient-to-tr from-teal-400 to-emerald-300 rounded-full shadow-lg opacity-80" style="transform: scale(1);"></div>
             
             <!-- 状态提示文字 -->
-            <div id="instruction-text" class="z-10 text-2xl font-semibold text-slate-700 drop-shadow-sm">
+            <div id="instruction-text" class="z-10 text-3xl font-bold text-slate-700 drop-shadow-sm transition-opacity">
                 准备
             </div>
         </div>
 
         <!-- 倒计时显示 -->
-        <div id="timer-text" class="text-3xl font-mono text-teal-600 font-bold mb-8 h-10">
+        <div id="timer-text" class="text-4xl font-mono text-teal-500 font-bold mb-4 h-10">
             0
         </div>
 
-        <!-- 控制按钮 -->
-        <button id="control-btn" class="w-full py-4 bg-slate-800 hover:bg-slate-700 text-white rounded-2xl font-bold text-lg transition-colors shadow-md active:scale-95 transform duration-150">
-            开始练习
-        </button>
+        <!-- 详细动作提词器 (引导用户) -->
+        <div class="h-20 flex items-center justify-center mb-4 w-full px-2">
+            <p id="subtitle-text" class="text-slate-500 text-sm leading-relaxed transition-all duration-300">
+                点击下方按钮开始您的呼吸放松之旅
+            </p>
+        </div>
+
+        <!-- 控制按钮及署名区域 -->
+        <div class="w-full flex flex-col">
+            <!-- 专属标记放在按钮上方最右侧 -->
+            <div class="w-full text-right mb-2 pr-1">
+                <span class="text-slate-400/90 hover:text-slate-500 font-bold tracking-wider text-sm transition-colors cursor-default">
+                    @宋教头
+                </span>
+            </div>
+            <!-- 控制按钮 -->
+            <button id="control-btn" class="w-full py-4 bg-slate-800 hover:bg-slate-700 text-white rounded-2xl font-bold text-lg transition-colors shadow-md active:scale-95 transform duration-150">
+                开始练习
+            </button>
+        </div>
     </div>
 
     <script>
@@ -53,168 +85,197 @@
         const circle = document.getElementById('breathe-circle');
         const instruction = document.getElementById('instruction-text');
         const timerText = document.getElementById('timer-text');
+        const subtitleText = document.getElementById('subtitle-text');
         const controlBtn = document.getElementById('control-btn');
-        const repCounterText = document.getElementById('rep-counter');
+        const progressText = document.getElementById('progress-text');
+        const bgmAudio = document.getElementById('bgm-audio');
 
+        // 设置背景音乐音量 (调大确保能听见潮汐声)
+        bgmAudio.volume = 0.5;
+
+        // 状态变量
         let isRunning = false;
+        let activeTimeout = null;
         let activeInterval = null;
-        let activeTimeout1 = null;
-        let activeTimeout2 = null;
-        let activeTimeout3 = null;
-
-        // 语音合成 API 初始化 (用于女性声音提醒)
-        const synth = window.speechSynthesis;
-        let voicesLoaded = false;
         
-        // 预加载语音列表
+        // --- 语音合成配置 ---
+        const synth = window.speechSynthesis;
+        let maleVoice = null;
+
         function loadVoices() {
             const voices = synth.getVoices();
-            if (voices.length > 0) voicesLoaded = true;
-        }
-        if (synth.onvoiceschanged !== undefined) {
-            synth.onvoiceschanged = loadVoices;
-        }
-        
-        // 播放语音提示的函数
-        function speakVoice(text) {
-            if (!synth) return;
-            synth.cancel(); // 停止之前的播报
-            const utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = 'zh-CN';
-            utterance.rate = 0.8; // 放慢语速，显得更加柔和稳定
-            utterance.pitch = 0.8; // 调低音调，偏向沉稳的男性声音特性
-            
-            // 尝试寻找设备的中文男声
-            const voices = synth.getVoices();
-            const maleVoice = voices.find(v => 
+            maleVoice = voices.find(v => 
                 v.lang.includes('zh') && 
                 (v.name.toLowerCase().includes('male') || v.name.includes('男') || v.name.toLowerCase().includes('yunxi') || v.name.toLowerCase().includes('yunyang')) &&
                 !v.name.toLowerCase().includes('female') &&
                 !v.name.includes('女')
             );
-            
-            if (maleVoice) {
-                utterance.voice = maleVoice;
-            }
-            synth.speak(utterance);
+        }
+        if (synth.onvoiceschanged !== undefined) {
+            synth.onvoiceschanged = loadVoices;
         }
 
-        // 横膈膜呼吸时间设定 (毫秒)
-        const totalInhale = 5000; // 吸气 5 秒
-        const totalExhale = 5000; // 吐气 5 秒
-        const totalHold = 3000;   // 屏息 3 秒
-        const maxReps = 5;        // 重复 5 次
-        let currentRep = 0;
+        // --- 核心工具函数 ---
 
-        // 更新倒计时显示的函数
-        function startCountdown(duration) {
-            let secondsLeft = duration / 1000;
-            timerText.innerText = secondsLeft;
-            
-            if (activeInterval) clearInterval(activeInterval);
-            
-            activeInterval = setInterval(() => {
-                secondsLeft--;
-                if (secondsLeft >= 0) {
-                    timerText.innerText = secondsLeft;
-                } else {
-                    clearInterval(activeInterval);
+        // 1. 播放语音
+        function speak(text, wait = false) {
+            return new Promise(resolve => {
+                if (!synth || !isRunning) {
+                    resolve();
+                    return;
                 }
-            }, 1000);
+                synth.cancel(); 
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'zh-CN';
+                utterance.rate = 0.85; 
+                utterance.pitch = 0.8; 
+                utterance.volume = 0.5; // 调小人声音量更柔和
+                if (maleVoice) utterance.voice = maleVoice;
+
+                if (wait) {
+                    utterance.onend = resolve;
+                    utterance.onerror = resolve;
+                }
+                
+                synth.speak(utterance);
+                if (!wait) resolve(); 
+            });
         }
 
-        // 核心呼吸动画逻辑
-        function breatheAnimation() {
+        // 2. 更新界面文字
+        function updateUI(mainText, subText) {
+            instruction.innerText = mainText;
+            subtitleText.innerText = subText;
+            subtitleText.classList.remove('fade-in-up');
+            void subtitleText.offsetWidth; 
+            subtitleText.classList.add('fade-in-up');
+        }
+
+        // 3. 倒计时器与延时等待
+        function waitTime(ms, voiceActionWord = null, speakNumbers = false) {
+            return new Promise(resolve => {
+                let secondsLeft = Math.floor(ms / 1000);
+                timerText.innerText = secondsLeft;
+                
+                if (voiceActionWord) speak(voiceActionWord);
+                if (activeInterval) clearInterval(activeInterval);
+                
+                activeInterval = setInterval(() => {
+                    secondsLeft--;
+                    if (secondsLeft >= 0) {
+                        timerText.innerText = secondsLeft;
+                        if (speakNumbers && secondsLeft > 0) {
+                            speak(secondsLeft.toString());
+                        }
+                    }
+                }, 1000);
+
+                activeTimeout = setTimeout(() => {
+                    clearInterval(activeInterval);
+                    resolve();
+                }, ms);
+            });
+        }
+
+        // --- 主体训练流程 ---
+        async function startTrainingSequence() {
+            bgmAudio.play().catch(e => console.log("自动播放被拦截"));
+            
+            // 1. 讲解阶段
+            circle.style.transitionDuration = '1s';
+            circle.style.transform = 'scale(1)';
+            timerText.innerText = '-';
+            const introText = "请先放松听讲解：稍后我们张开嘴巴慢慢哈气，排空腹部。感受肋骨下降和腹部两侧收紧，并保持住这个状态。在接下来的吸气中，让气体自然地进入后背，感受背部被轻轻撑开。";
+            updateUI("动作要领", introText);
+            
+            await speak(introText, true);
+            if (!isRunning) return; 
+
+            // 2. 实际排空阶段 (4秒)
+            updateUI("准备排空", "好，现在开始。请张开嘴巴，慢慢哈气排空腹部...");
+            await speak("好，现在开始。张开嘴巴，慢慢哈气排空腹部", true);
             if (!isRunning) return;
 
-            // 检查是否已完成 5 次
-            if (currentRep >= maxReps) {
-                instruction.innerText = '训练完成！';
-                timerText.innerText = '0';
-                
-                // 播放完成提示音
-                speakVoice('训练完成，您做得非常好。');
-                
-                setTimeout(resetAnimation, 3000); // 3秒后重置界面
-                return;
+            updateUI("正在排空", "完全吐出气体，感受腹部收紧...");
+            circle.style.transitionDuration = '4000ms'; 
+            circle.style.transform = 'scale(0.8)'; 
+            await waitTime(4000, "4", true); 
+            if (!isRunning) return;
+
+            // 3. 进入 5 次循环
+            const totalCycles = 5;
+            for (let i = 1; i <= totalCycles; i++) {
+                if (!isRunning) break;
+                progressText.innerText = `当前进度: 第 ${i} / ${totalCycles} 次`;
+
+                // --- 吸气 ---
+                updateUI("吸气", "用鼻子安静地吸气5秒钟，感受背部撑开。");
+                circle.style.transitionDuration = '5000ms';
+                circle.style.transform = 'scale(2.5)'; 
+                await waitTime(5000, "吸气", true);
+                if (!isRunning) break;
+
+                // --- 呼气 ---
+                updateUI("呼气", "张开嘴巴，慢慢哈气5秒钟。");
+                circle.style.transitionDuration = '5000ms';
+                circle.style.transform = 'scale(1)'; 
+                await waitTime(5000, "呼气", true);
+                if (!isRunning) break;
+
+                // --- 屏息 ---
+                updateUI("屏息", "屏息3秒钟，保持放松。");
+                circle.style.transitionDuration = '1000ms'; 
+                await waitTime(3000, "屏息", true);
+                if (!isRunning) break;
             }
 
-            currentRep++;
-            repCounterText.innerText = `当前进度: ${currentRep} / ${maxReps} 次`;
-
-            // 1. 吸气阶段 (圆圈放大)
-            instruction.innerText = '鼻吸气...';
-            speakVoice('吸气');
-            circle.style.transitionDuration = `${totalInhale}ms`;
-            circle.style.transform = 'scale(2.5)';
-            startCountdown(totalInhale);
-
-            // 2. 呼气阶段 (等待吸气结束，圆圈缩小)
-            activeTimeout1 = setTimeout(() => {
+            // 4. 结束与休息
+            if (isRunning) {
+                const outroText = "训练结束，你做得非常好。现在休息20秒钟，再继续。";
+                updateUI("休息", outroText);
+                await speak(outroText, true);
                 if (!isRunning) return;
-                instruction.innerText = '缓慢吐气...';
-                speakVoice('吐气');
-                circle.style.transitionDuration = `${totalExhale}ms`;
-                circle.style.transform = 'scale(1)';
-                startCountdown(totalExhale);
-
-                // 3. 屏息阶段 (等待呼气结束，保持缩小状态)
-                activeTimeout2 = setTimeout(() => {
-                    if (!isRunning) return;
-                    instruction.innerText = '屏息...';
-                    speakVoice('屏息');
-                    startCountdown(totalHold);
-
-                    // 循环下一次呼吸 (等待屏息结束)
-                    activeTimeout3 = setTimeout(() => {
-                        if (isRunning) breatheAnimation();
-                    }, totalHold);
-
-                }, totalExhale);
-
-            }, totalInhale);
+                
+                updateUI("休息中", "伴随潮汐声，平缓呼吸...");
+                await waitTime(20000, null, false); 
+                
+                if (isRunning) {
+                    resetState(false);
+                    updateUI("完成", "休息结束，准备好后您可以点击按钮再次开始。");
+                }
+            }
         }
 
-        // 重置状态
-        function resetAnimation() {
+        // --- 控制逻辑 ---
+        function resetState(resetText = true) {
             isRunning = false;
-            currentRep = 0;
-            if (synth) synth.cancel(); // 停止语音
-            clearTimeout(activeTimeout1);
-            clearTimeout(activeTimeout2);
-            clearTimeout(activeTimeout3);
+            clearTimeout(activeTimeout);
             clearInterval(activeInterval);
-            
+            synth.cancel(); 
+            bgmAudio.pause();
+            bgmAudio.currentTime = 0;
             circle.style.transitionDuration = '0.5s';
             circle.style.transform = 'scale(1)';
-            instruction.innerText = '准备';
-            timerText.innerText = '0';
-            repCounterText.innerText = `当前进度: 0 / ${maxReps} 次`;
             controlBtn.innerText = '开始练习';
             controlBtn.classList.replace('bg-rose-500', 'bg-slate-800');
             controlBtn.classList.replace('hover:bg-rose-600', 'hover:bg-slate-700');
+            if (resetText) {
+                updateUI("准备", "点击下方按钮开始您的呼吸放松之旅");
+                timerText.innerText = '0';
+                progressText.innerText = '准备开始';
+            }
         }
 
-        // 按钮点击事件处理
         controlBtn.addEventListener('click', () => {
             if (isRunning) {
-                // 停止逻辑
-                resetAnimation();
+                resetState(true);
             } else {
-                // 开始逻辑
-                // 激活语音组件（部分浏览器要求必须有用户点击才能发声）
-                if (!voicesLoaded) loadVoices();
-                speakVoice('准备开始');
-
                 isRunning = true;
                 controlBtn.innerText = '停止练习';
                 controlBtn.classList.replace('bg-slate-800', 'bg-rose-500');
                 controlBtn.classList.replace('hover:bg-slate-700', 'hover:bg-rose-600');
-                
-                // 稍微延迟 1.5 秒开始，给“准备开始”的语音留出播放时间
-                setTimeout(() => {
-                    if(isRunning) breatheAnimation();
-                }, 1500);
+                loadVoices(); 
+                startTrainingSequence();
             }
         });
     </script>
